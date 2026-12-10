@@ -100,8 +100,7 @@ func ShuffleScoredEndpoints(scoredEndpoints []*fwksched.ScoredEndpoint) {
 // equal-score endpoints. Under concurrent load with prefix cache affinity,
 // multiple requests can see identical scores simultaneously. Pure random
 // shuffling causes them to converge on the same winner, creating severe
-// routing imbalance. The caller supplies a counter drawn once per request,
-// ensuring independent rotation across multiple tie groups.
+// routing imbalance. The caller supplies the rotation position for the tied group.
 func RotateScoredEndpoints(scoredEndpoints []*fwksched.ScoredEndpoint, counter int) {
 	n := len(scoredEndpoints)
 	if n <= 1 {

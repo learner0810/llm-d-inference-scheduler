@@ -130,6 +130,33 @@ func TestEqualScoreDistribution_AlternatingTiedAndUntiedScores(t *testing.T) {
 	}
 }
 
+func TestEqualScoreDistribution_AlternatingTieGroups(t *testing.T) {
+	var endpoints [3]fwksched.Endpoint
+	for i, name := range []string{"pod-a", "pod-b", "pod-c"} {
+		endpoints[i] = fwksched.NewEndpoint(&fwkdl.EndpointMetadata{ID: k8stypes.NamespacedName{Name: name}}, nil, nil)
+	}
+	picker := NewMaxScorePicker(1)
+
+	for i, tt := range []struct {
+		scores [3]float64
+		want   string
+	}{
+		{scores: [3]float64{10, 10, 0}, want: "pod-a"},
+		{scores: [3]float64{10, 0, 10}, want: "pod-a"},
+		{scores: [3]float64{10, 10, 0}, want: "pod-b"},
+		{scores: [3]float64{10, 0, 10}, want: "pod-c"},
+	} {
+		scored := make([]*fwksched.ScoredEndpoint, len(endpoints))
+		for j, endpoint := range endpoints {
+			scored[j] = &fwksched.ScoredEndpoint{Endpoint: endpoint, Score: tt.scores[j]}
+		}
+		result := picker.Pick(t.Context(), scored)
+		if got := result.TargetEndpoints[0].GetMetadata().ID.Name; got != tt.want {
+			t.Errorf("pick %d with scores %v = %q, want %q", i+1, tt.scores, got, tt.want)
+		}
+	}
+}
+
 func TestEqualScoreDistribution_PoolsSharingPicker(t *testing.T) {
 	// Decode and prefill share one picker in P/D; each pool must still alternate.
 	newPool := func(prefix string) []fwksched.Endpoint {

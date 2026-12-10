@@ -43,7 +43,7 @@ const (
 	// MaxScorePickerType is the registered name of the max score picker plugin.
 	MaxScorePickerType = "max-score-picker"
 
-	// maxTieCounters caps the per-pool state as pods come and go.
+	// maxTieCounters caps the number of tracked tie groups.
 	maxTieCounters = 1024
 )
 
@@ -80,7 +80,12 @@ type MaxScorePicker struct {
 	maxNumOfEndpoints int // maximum number of endpoints to pick
 
 	mu       sync.Mutex
-	counters map[uint64]int // round-robin position per candidate pool
+	counters map[tieGroupKey]int
+}
+
+type tieGroupKey struct {
+	pool  uint64
+	group uint64
 }
 
 // WithName sets the picker's name
@@ -116,19 +121,25 @@ func (p *MaxScorePicker) Pick(ctx context.Context, scoredEndpoints []*fwksched.S
 	// RotateScoredEndpoints provides deterministic round-robin tie-breaking
 	// for equal-score candidates. Rotating within each equal-score tier ensures
 	// traffic is distributed evenly without distortion from lower-scoring endpoints.
-	var counter int
-	var hasCounter bool
+	var poolKey uint64
+	var hasPoolKey bool
 	for start := 0; start < len(scoredEndpoints) && start < p.maxNumOfEndpoints; {
 		end := start + 1
 		for end < len(scoredEndpoints) && scoredEndpoints[end].Score == scoredEndpoints[start].Score {
 			end++
 		}
 		if end-start > 1 {
-			if !hasCounter {
-				counter = p.nextCounter(picker.PoolKey(scoredEndpoints))
-				hasCounter = true
+			tied := scoredEndpoints[start:end]
+			groupKey := picker.PoolKey(tied)
+			if !hasPoolKey {
+				poolKey = groupKey
+				if len(tied) != len(scoredEndpoints) {
+					poolKey = picker.PoolKey(scoredEndpoints)
+				}
+				hasPoolKey = true
 			}
-			picker.RotateScoredEndpoints(scoredEndpoints[start:end], counter)
+			counter := p.nextCounter(tieGroupKey{pool: poolKey, group: groupKey})
+			picker.RotateScoredEndpoints(tied, counter)
 		}
 		start = end
 	}
@@ -146,17 +157,15 @@ func (p *MaxScorePicker) Pick(ctx context.Context, scoredEndpoints []*fwksched.S
 	return &fwksched.ProfileRunResult{TargetEndpoints: targetEndpoints}
 }
 
-// nextCounter returns the next round-robin position for the candidate pool poolKey.
-// The position belongs to this picker, so another picker instance does not move it.
-// Prefill and decode share one picker but rotate independently unless they see the same pods.
-func (p *MaxScorePicker) nextCounter(poolKey uint64) int {
+// nextCounter returns the next round-robin position for a tie group within its candidate pool.
+func (p *MaxScorePicker) nextCounter(key tieGroupKey) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if p.counters == nil || len(p.counters) >= maxTieCounters {
-		p.counters = make(map[uint64]int)
+		p.counters = make(map[tieGroupKey]int)
 	}
-	c := p.counters[poolKey]
-	p.counters[poolKey] = (c + 1) % math.MaxInt
+	c := p.counters[key]
+	p.counters[key] = (c + 1) % math.MaxInt
 	return c
 }
