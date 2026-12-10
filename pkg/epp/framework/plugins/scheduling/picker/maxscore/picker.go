@@ -116,13 +116,18 @@ func (p *MaxScorePicker) Pick(ctx context.Context, scoredEndpoints []*fwksched.S
 	// RotateScoredEndpoints provides deterministic round-robin tie-breaking
 	// for equal-score candidates. Rotating within each equal-score tier ensures
 	// traffic is distributed evenly without distortion from lower-scoring endpoints.
-	counter := p.nextCounter(picker.PoolKey(scoredEndpoints))
+	var counter int
+	var hasCounter bool
 	for start := 0; start < len(scoredEndpoints) && start < p.maxNumOfEndpoints; {
 		end := start + 1
 		for end < len(scoredEndpoints) && scoredEndpoints[end].Score == scoredEndpoints[start].Score {
 			end++
 		}
 		if end-start > 1 {
+			if !hasCounter {
+				counter = p.nextCounter(picker.PoolKey(scoredEndpoints))
+				hasCounter = true
+			}
 			picker.RotateScoredEndpoints(scoredEndpoints[start:end], counter)
 		}
 		start = end

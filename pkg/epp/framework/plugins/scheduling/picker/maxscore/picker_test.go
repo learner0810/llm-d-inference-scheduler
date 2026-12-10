@@ -103,6 +103,33 @@ func TestEqualScoreDistribution_WithLowerScoredCandidates(t *testing.T) {
 	}
 }
 
+func TestEqualScoreDistribution_AlternatingTiedAndUntiedScores(t *testing.T) {
+	endpointA := fwksched.NewEndpoint(&fwkdl.EndpointMetadata{ID: k8stypes.NamespacedName{Name: "pod-a"}}, nil, nil)
+	endpointB := fwksched.NewEndpoint(&fwkdl.EndpointMetadata{ID: k8stypes.NamespacedName{Name: "pod-b"}}, nil, nil)
+	picker := NewMaxScorePicker(1)
+
+	for i, tt := range []struct {
+		scoreA float64
+		scoreB float64
+		want   string
+	}{
+		{scoreA: 10, scoreB: 10, want: "pod-a"},
+		{scoreA: 20, scoreB: 10, want: "pod-a"},
+		{scoreA: 10, scoreB: 10, want: "pod-b"},
+		{scoreA: 10, scoreB: 20, want: "pod-b"},
+		{scoreA: 10, scoreB: 10, want: "pod-a"},
+	} {
+		scored := []*fwksched.ScoredEndpoint{
+			{Endpoint: endpointA, Score: tt.scoreA},
+			{Endpoint: endpointB, Score: tt.scoreB},
+		}
+		result := picker.Pick(t.Context(), scored)
+		if got := result.TargetEndpoints[0].GetMetadata().ID.Name; got != tt.want {
+			t.Errorf("pick %d with scores (%g, %g) = %q, want %q", i+1, tt.scoreA, tt.scoreB, got, tt.want)
+		}
+	}
+}
+
 func TestEqualScoreDistribution_PoolsSharingPicker(t *testing.T) {
 	// Decode and prefill share one picker in P/D; each pool must still alternate.
 	newPool := func(prefix string) []fwksched.Endpoint {
